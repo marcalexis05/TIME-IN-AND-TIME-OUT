@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard – TimeTracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.backendless.com/sdk/js/latest/backendless.min.js"></script>
+    <style>
+        * { font-family: 'Inter', sans-serif; }
+        body {
+            background: radial-gradient(ellipse at top left, #1e1b4b 0%, #0f172a 40%, #0c1a2e 100%);
+            min-height: 100vh;
+        }
+        .glass {
+            background: rgba(30, 41, 59, 0.65);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .hidden { display: none !important; }
+        .btn-in {
+            background: linear-gradient(135deg, #10b981, #059669);
+            box-shadow: 0 4px 20px rgba(16, 185, 129, 0.35);
+            transition: all 0.3s ease;
+        }
+        .btn-in:hover { transform: translateY(-2px); box-shadow: 0 8px 30px rgba(16,185,129,0.5); }
+        .btn-out {
+            background: linear-gradient(135deg, #f97316, #ef4444);
+            box-shadow: 0 4px 20px rgba(249, 115, 22, 0.35);
+            transition: all 0.3s ease;
+        }
+        .btn-out:hover { transform: translateY(-2px); box-shadow: 0 8px 30px rgba(249,115,22,0.5); }
+        .status-in  { background: rgba(16,185,129,0.15); border: 1px solid rgba(16,185,129,0.3); color: #34d399; }
+        .status-out { background: rgba(248,113,113,0.15); border: 1px solid rgba(248,113,113,0.3); color: #f87171; }
+        .status-pending { background: rgba(99,102,241,0.15); border: 1px solid rgba(99,102,241,0.3); color: #a5b4fc; }
+        @keyframes pulse-dot { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
+        .live-dot { animation: pulse-dot 1.5s infinite; }
+        .table-row { border-bottom: 1px solid rgba(255,255,255,0.05); transition: background 0.2s; }
+        .table-row:hover { background: rgba(99,102,241,0.05); }
+        .stat-card { transition: transform 0.2s, box-shadow 0.2s; }
+        .stat-card:hover { transform: translateY(-3px); box-shadow: 0 12px 40px rgba(0,0,0,0.3); }
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(99,102,241,0.4); border-radius: 4px; }
+    </style>
+</head>
+<body class="p-4 md:p-6 lg:p-8">
+
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="fixed inset-0 bg-slate-900 flex items-center justify-center z-50">
+        <div class="text-center">
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4" style="background: linear-gradient(135deg, #6366f1, #06b6d4);">
+                <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            </div>
+            <div class="flex gap-1 justify-center">
+                <div class="w-2 h-2 bg-indigo-400 rounded-full live-dot" style="animation-delay:0s"></div>
+                <div class="w-2 h-2 bg-indigo-400 rounded-full live-dot" style="animation-delay:0.2s"></div>
+                <div class="w-2 h-2 bg-indigo-400 rounded-full live-dot" style="animation-delay:0.4s"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="app" class="hidden max-w-6xl mx-auto">
+
+        <!-- Navbar -->
+        <nav class="glass rounded-2xl p-4 mb-6 flex justify-between items-center shadow-xl">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, #6366f1, #06b6d4);">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                </div>
+                <span class="font-bold text-white text-lg">TimeTracker</span>
+            </div>
+            <div class="flex items-center gap-3">
+                <span id="user-email" class="text-slate-400 text-sm hidden md:block"></span>
+                <button onclick="logout()" class="flex items-center gap-2 bg-slate-800/70 hover:bg-slate-700 border border-slate-700 px-4 py-2 rounded-xl text-slate-300 hover:text-white text-sm font-medium transition-all">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
+                    Logout
+                </button>
+            </div>
+        </nav>
+
+        <!-- Alert -->
+        <div id="alert" class="hidden mb-4 p-4 rounded-xl text-sm font-medium"></div>
+
+        <!-- Stats Row -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            <div class="glass stat-card rounded-2xl p-4 md:p-5">
+                <p class="text-slate-400 text-xs font-semibold uppercase tracking-wider mb-2">Status</p>
+                <div id="stat-status" class="px-3 py-1.5 rounded-lg text-xs font-bold status-pending inline-block">Loading…</div>
+            </div>
+            <div class="glass stat-card rounded-2xl p-4 md:p-5">
+                <p class="text-slate-400 text-xs font-semibold uppercase tracking-wider mb-1">Today's Hours</p>
+                <p id="stat-hours" class="text-2xl font-extrabold text-white">0h 0m</p>
+            </div>
+            <div class="glass stat-card rounded-2xl p-4 md:p-5">
+                <p class="text-slate-400 text-xs font-semibold uppercase tracking-wider mb-1">Sessions</p>
+                <p id="stat-sessions" class="text-2xl font-extrabold text-white">0</p>
+            </div>
+            <div class="glass stat-card rounded-2xl p-4 md:p-5">
+                <p class="text-slate-400 text-xs font-semibold uppercase tracking-wider mb-1">Week Total</p>
+                <p id="stat-week" class="text-2xl font-extrabold text-white">0h</p>
+            </div>
+        </div>
+
+        <!-- Main Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- Action Panel -->
+            <div class="glass rounded-2xl p-6 shadow-xl flex flex-col gap-5">
+                <h2 class="text-white font-bold text-lg">Time Actions</h2>
+
+                <!-- Current Time Display -->
+                <div class="bg-slate-800/50 rounded-2xl p-5 text-center border border-slate-700/50">
+                    <p class="text-slate-400 text-xs uppercase tracking-widest mb-2 font-semibold">Current Time</p>
+                    <div id="clock" class="text-4xl font-extrabold text-white tabular-nums"></div>
+                    <div id="date" class="text-slate-400 text-sm mt-1 font-medium"></div>
+                </div>
+
+                <button id="btn-time-in" onclick="timeIn()" class="btn-in w-full py-4 rounded-2xl text-white font-bold flex items-center justify-center gap-3">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"></path></svg>
+                    Clock In
+                </button>
+
+                <button id="btn-time-out" onclick="timeOut()" class="btn-out w-full py-4 rounded-2xl text-white font-bold flex items-center justify-center gap-3">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
+                    Clock Out
+                </button>
+
+                <p class="text-slate-500 text-xs text-center">Your session is saved automatically.</p>
+            </div>
+
+            <!-- Logs Panel -->
+            <div class="lg:col-span-2 glass rounded-2xl p-6 shadow-xl flex flex-col">
+                <div class="flex justify-between items-center mb-5">
+                    <h2 class="text-white font-bold text-lg">Attendance Logs</h2>
+                    <button onclick="fetchLogs()" class="text-indigo-400 hover:text-indigo-300 text-sm font-medium flex items-center gap-1 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                        Refresh
+                    </button>
+                </div>
+
+                <div id="logs-loading" class="flex-1 flex items-center justify-center py-8">
+                    <svg class="animate-spin w-8 h-8 text-indigo-400" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+                </div>
+
+                <div id="logs-empty" class="hidden flex-1 flex flex-col items-center justify-center py-10 text-center">
+                    <svg class="w-12 h-12 text-slate-600 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
+                    <p class="text-slate-500 font-medium">No logs yet</p>
+                    <p class="text-slate-600 text-sm">Clock in to start tracking</p>
+                </div>
+
+                <div id="logs-table-wrap" class="hidden overflow-x-auto flex-1">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                                <th class="pb-3 text-left px-2">Date</th>
+                                <th class="pb-3 text-left px-2">Clock In</th>
+                                <th class="pb-3 text-left px-2">Clock Out</th>
+                                <th class="pb-3 text-left px-2">Duration</th>
+                                <th class="pb-3 text-left px-2">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="logs-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ── Backendless Init ──────────────────────────────────────
+        Backendless.initApp('9B5C3816-6C69-4C3D-8894-2702DB38DF03', 'C517E998-DC9B-43B6-AD75-1BDEBB8A3F57');
+
+        // ── Python API on Render (update after deploy) ────────────
+        const PYTHON_API = 'https://your-app.onrender.com';
+
+        let currentUser = null;
+
+        // ── Auth Guard ────────────────────────────────────────────
+        (async () => {
+            try {
+                currentUser = await Backendless.UserService.getCurrentUser();
+                if (!currentUser) { window.location.href = 'index.html'; return; }
+                document.getElementById('user-email').textContent = currentUser.email;
+                document.getElementById('loading-screen').classList.add('hidden');
+                document.getElementById('app').classList.remove('hidden');
+                await fetchLogs();
+                startClock();
+            } catch(e) {
+                window.location.href = 'index.html';
+            }
+        })();
+
+        // ── Clock ─────────────────────────────────────────────────
+        function startClock() {
+            function tick() {
+                const now = new Date();
+                document.getElementById('clock').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                document.getElementById('date').textContent  = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+            }
+            tick(); setInterval(tick, 1000);
+        }
+
+        // ── Alert ─────────────────────────────────────────────────
+        function showAlert(msg, isError = false) {
+            const el = document.getElementById('alert');
+            el.textContent = msg;
+            el.className = `mb-4 p-4 rounded-xl text-sm font-medium ${isError ? 'bg-red-500/20 text-red-300 border border-red-500/30' : 'bg-green-500/20 text-green-300 border border-green-500/30'}`;
+            el.classList.remove('hidden');
+            setTimeout(() => el.classList.add('hidden'), 5000);
+        }
+
+        // ── Logout ────────────────────────────────────────────────
+        async function logout() {
+            await Backendless.UserService.logout();
+            window.location.href = 'index.html';
+        }
+
+        // ── Format helpers ────────────────────────────────────────
+        function fmtDate(d) { return new Date(d).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'}); }
+        function fmtTime(d) { return new Date(d).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); }
+        function fmtDuration(inMs, outMs) {
+            if (!outMs) return '–';
+            const ms = outMs - inMs;
+            const h  = Math.floor(ms / 3600000);
+            const m  = Math.floor((ms % 3600000) / 60000);
+            return `${h}h ${m}m`;
+        }
+
+        // ── Fetch Logs via Backendless Data ───────────────────────
+        async function fetchLogs() {
+            document.getElementById('logs-loading').classList.remove('hidden');
+            document.getElementById('logs-empty').classList.add('hidden');
+            document.getElementById('logs-table-wrap').classList.add('hidden');
+
+            try {
+                const query = Backendless.DataQueryBuilder.create()
+                    .setWhereClause(`userId = '${currentUser.objectId}'`)
+                    .setSortBy(['created DESC'])
+                    .setPageSize(50);
+
+                const logs = await Backendless.Data.of('TimeLogs').find(query);
+
+                updateStats(logs);
+
+                document.getElementById('logs-loading').classList.add('hidden');
+
+                if (logs.length === 0) {
+                    document.getElementById('logs-empty').classList.remove('hidden');
+                    return;
+                }
+
+                const tbody = document.getElementById('logs-body');
+                tbody.innerHTML = '';
+                logs.forEach(log => {
+                    const isOpen = !log.timeOut;
+                    const tr = document.createElement('tr');
+                    tr.className = 'table-row';
+                    tr.innerHTML = `
+                        <td class="px-2 py-3.5 text-slate-300 font-medium">${fmtDate(log.timeIn)}</td>
+                        <td class="px-2 py-3.5 text-emerald-400 font-semibold">${fmtTime(log.timeIn)}</td>
+                        <td class="px-2 py-3.5 text-orange-400 font-semibold">${log.timeOut ? fmtTime(log.timeOut) : '–'}</td>
+                        <td class="px-2 py-3.5 text-slate-400">${fmtDuration(log.timeIn, log.timeOut)}</td>
+                        <td class="px-2 py-3.5">
+                            <span class="px-2.5 py-1 rounded-lg text-xs font-bold ${isOpen ? 'status-in' : 'status-out'}">${isOpen ? '● Active' : 'Complete'}</span>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+                document.getElementById('logs-table-wrap').classList.remove('hidden');
+                updateStatusBadge(logs);
+
+            } catch(e) {
+                document.getElementById('logs-loading').classList.add('hidden');
+                showAlert('Failed to load logs: ' + e.message, true);
+            }
+        }
+
+        function updateStatusBadge(logs) {
+            const el = document.getElementById('stat-status');
+            const active = logs.find(l => !l.timeOut);
+            if (active) {
+                el.textContent = '● Clocked In';
+                el.className = 'px-3 py-1.5 rounded-lg text-xs font-bold status-in inline-block';
+            } else {
+                el.textContent = 'Clocked Out';
+                el.className = 'px-3 py-1.5 rounded-lg text-xs font-bold status-out inline-block';
+            }
+        }
+
+        function updateStats(logs) {
+            const now = new Date();
+            const todayStr = now.toDateString();
+            const weekAgo  = now - 7 * 86400000;
+
+            let todayMs = 0, weekMs = 0, sessions = 0;
+            logs.forEach(log => {
+                const inT  = new Date(log.timeIn);
+                const outT = log.timeOut ? new Date(log.timeOut) : (inT.toDateString() === todayStr ? now : null);
+                const diff = outT ? (outT - inT) : 0;
+                if (inT.toDateString() === todayStr) { todayMs += diff; sessions++; }
+                if (inT >= weekAgo) weekMs += diff;
+            });
+
+            const th = Math.floor(todayMs / 3600000), tm = Math.floor((todayMs % 3600000) / 60000);
+            const wh = Math.floor(weekMs / 3600000);
+            document.getElementById('stat-hours').textContent    = `${th}h ${tm}m`;
+            document.getElementById('stat-sessions').textContent = sessions;
+            document.getElementById('stat-week').textContent     = `${wh}h`;
+        }
+
+        // ── Time In ───────────────────────────────────────────────
+        async function timeIn() {
+            const btn = document.getElementById('btn-time-in');
+            btn.disabled = true;
+            try {
+                // Check for open session
+                const open = await Backendless.Data.of('TimeLogs').find(
+                    Backendless.DataQueryBuilder.create()
+                        .setWhereClause(`userId = '${currentUser.objectId}' AND timeOut is null`)
+                        .setPageSize(1)
+                );
+                if (open.length > 0) { showAlert('You are already clocked in!', true); btn.disabled = false; return; }
+
+                await Backendless.Data.of('TimeLogs').save({
+                    userId: currentUser.objectId,
+                    userEmail: currentUser.email,
+                    timeIn: new Date().getTime()
+                });
+                showAlert('✅ Clocked in successfully!');
+                fetchLogs();
+            } catch(e) { showAlert(e.message, true); }
+            btn.disabled = false;
+        }
+
+        // ── Time Out ──────────────────────────────────────────────
+        async function timeOut() {
+            const btn = document.getElementById('btn-time-out');
+            btn.disabled = true;
+            try {
+                const open = await Backendless.Data.of('TimeLogs').find(
+                    Backendless.DataQueryBuilder.create()
+                        .setWhereClause(`userId = '${currentUser.objectId}' AND timeOut is null`)
+                        .setSortBy(['created DESC'])
+                        .setPageSize(1)
+                );
+                if (open.length === 0) { showAlert('You must clock in first!', true); btn.disabled = false; return; }
+
+                const log = open[0];
+                log.timeOut = new Date().getTime();
+                await Backendless.Data.of('TimeLogs').save(log);
+                showAlert('✅ Clocked out successfully!');
+                fetchLogs();
+            } catch(e) { showAlert(e.message, true); }
+            btn.disabled = false;
+        }
+    </script>
+</body>
+</html>
